@@ -109,6 +109,11 @@
   .ro-banner{display:none;max-width:1180px;margin:16px auto 0;padding:10px 16px;border-radius:12px;background:var(--chip);border:1px solid var(--line);font-size:.9rem;text-align:center}
   @media (max-width:1220px){.ro-banner{margin:16px 20px 0}}
   body.readonly .ro-banner{display:block}
+  .admin-banner{display:none;max-width:1180px;margin:16px auto 0;padding:10px 16px;border-radius:12px;background:#1e293b;color:#fff;font-size:.9rem;text-align:center}
+  .admin-banner a{color:#ffb347}
+  @media (max-width:1220px){.admin-banner{margin:16px 20px 0}}
+  body.admin .admin-banner{display:block}
+  .hidden-btn{display:none !important}
   body.readonly #addPersonForm, body.readonly #addItemForm, body.readonly .del, body.readonly .mini,
   body.readonly [data-act="payAll"], body.readonly #clearPaid, body.readonly #resetBtn, body.readonly #undoBtn,
   body.readonly .edit-only, body.readonly .hint-edit{display:none !important}
@@ -128,6 +133,7 @@
 </header>
 
 <div class="ro-banner">👀 คุณกำลังดูบิลนี้แบบ <b>ดูอย่างเดียว</b> — ตัวเลขจะอัปเดตเองเมื่อเจ้าของบิลแก้ไข</div>
+<div class="admin-banner">🛡️ <b>โหมดแอดมิน</b> — คุณกำลังแก้ไขบิลของผู้ใช้ในฐานะผู้ดูแล · <a href="admin.html">กลับหลังบ้าน</a></div>
 <main>
   <section>
     <!-- Bill -->
@@ -234,11 +240,13 @@ const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const KKEY=KEY+'-keys';
 const getKey=id=>(lsGet(KKEY)||{})[id]||null;
 function setKey(id,k){const m=lsGet(KKEY)||{};if(k)m[id]=k;else delete m[id];lsSet(KKEY,m)}
-let editKey=null;
-const canEdit=()=>!ONLINE||!!editKey;
+let editKey=null, adminMode=false;
+const canEdit=()=>!ONLINE||!!editKey||adminMode;
 function applyMode(){
   const ro=!canEdit();
   document.body.classList.toggle('readonly',ro);
+  document.body.classList.toggle('admin',adminMode&&!editKey);
+  $('#editLinkBtn').classList.toggle('hidden-btn',!editKey);
   document.querySelectorAll('main input, main select:not(#recentBills)').forEach(el=>el.disabled=ro);
 }
 function bodyOf(s){const {_ts,_by,...r}=s;return JSON.stringify(r)}
@@ -258,13 +266,15 @@ async function pushNow(){
   clearTimeout(retryTimer);syncTimer=null;
   if(!canEdit())return;
   const id=billId, snap=JSON.parse(JSON.stringify(S));
-  const {error}=await sb.rpc('save_bill',{p_id:id,p_data:snap,p_key:editKey});
+  const {error}=editKey
+    ? await sb.rpc('save_bill',{p_id:id,p_data:snap,p_key:editKey})
+    : await sb.rpc('admin_save_bill',{p_id:id,p_data:snap}); // admin editing someone else's bill
   if(id!==billId)return;
   if(error){
     console.error(error);
     if(/forbidden|invalid edit key/.test(error.message||'')){
       // this key is not valid for the bill → drop to view-only and reload the real data
-      setKey(id,null);editKey=null;applyMode();renderAll();S._ts=0;
+      if(editKey)setKey(id,null);editKey=null;adminMode=false;applyMode();renderAll();S._ts=0;
       toast('🔒 ลิงก์นี้ไม่มีสิทธิ์แก้ไข — เปิดแบบดูอย่างเดียว');fetchLatest();return;
     }
     setStatus('error');retryTimer=setTimeout(pushNow,5000);return;
@@ -598,6 +608,12 @@ $('#themeBtn').onclick=()=>setTheme(document.documentElement.dataset.theme==='da
     if(old&&(old.people?.length||old.items?.length)){lsSet(KEY+':'+id,{...blank(),people:old.people||[],items:old.items||[],_ts:Date.now(),_by:clientId});try{localStorage.removeItem(KEY)}catch(e){}}
   }
   openBill(id,key);
+  // signed in on admin.html as an admin? → can edit any bill from here
+  if(ONLINE)sb.auth.getSession().then(async({data})=>{
+    if(!data||!data.session)return;
+    const r=await sb.rpc('is_admin');
+    if(r.data===true){adminMode=true;applyMode()}
+  });
 })();
 </script>
 </body>

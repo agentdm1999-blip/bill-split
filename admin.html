@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>หลังบ้าน · หารค่าอาหาร</title>
+<link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{--bg:#f6f4ef;--card:#fff;--text:#1f2328;--muted:#6b7280;--line:#e7e3da;--accent:#ff6b35;--accent-2:#ffb347;--good:#16a34a;--bad:#dc2626;--chip:#f1eee7;--shadow:0 6px 24px rgba(0,0,0,.06)}
+  [data-theme="dark"]{--bg:#14161a;--card:#1d2026;--text:#eceef2;--muted:#9aa1ad;--line:#2d313a;--chip:#272b33;--shadow:0 6px 24px rgba(0,0,0,.35)}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:'Prompt',system-ui,sans-serif;background:var(--bg);color:var(--text)}
+  header{position:sticky;top:0;z-index:10;background:linear-gradient(120deg,#334155,#1e293b);color:#fff;padding:14px 20px;display:flex;align-items:center;gap:12px;box-shadow:var(--shadow)}
+  header h1{margin:0;font-size:1.2rem;font-weight:600;flex:1}
+  header .who{font-size:.85rem;opacity:.85}
+  .icon-btn{background:rgba(255,255,255,.15);border:none;color:#fff;border-radius:10px;padding:8px 12px;cursor:pointer;font-family:inherit;font-size:.88rem}
+  .icon-btn:hover{background:rgba(255,255,255,.28)}
+  main{max-width:1240px;margin:0 auto;padding:20px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;box-shadow:var(--shadow);margin-bottom:20px}
+  input,select{font-family:inherit;font-size:.95rem;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 11px;outline:none}
+  input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(255,107,53,.18)}
+  .btn{font-family:inherit;border:none;border-radius:10px;padding:9px 14px;cursor:pointer;font-weight:500;font-size:.9rem;background:var(--accent);color:#fff;white-space:nowrap}
+  .btn:hover{filter:brightness(1.08)} .btn:disabled{opacity:.5;cursor:default}
+  .btn.ghost{background:var(--chip);color:var(--text)}
+  .btn.danger{background:var(--bad)}
+  .btn.small{padding:5px 9px;font-size:.8rem}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  /* login */
+  .login{max-width:380px;margin:10vh auto}
+  .login h2{margin:0 0 4px}
+  .login p{margin:0 0 16px;color:var(--muted);font-size:.9rem}
+  .login input{width:100%;margin-bottom:10px}
+  .login .btn{width:100%}
+  .err{color:var(--bad);font-size:.88rem;min-height:1.2em;margin-top:8px}
+  /* stats */
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-bottom:20px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;box-shadow:var(--shadow)}
+  .stat .k{font-size:.8rem;color:var(--muted)}
+  .stat .v{font-size:1.5rem;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
+  /* table */
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+  .toolbar input[type=search]{flex:1;min-width:200px}
+  .tbl-wrap{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:.88rem}
+  th{text-align:left;color:var(--muted);font-weight:500;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+  td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}
+  tr.bill:hover td{background:var(--chip)}
+  tr.bill td.title{cursor:pointer;font-weight:500;max-width:260px}
+  .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .muted{color:var(--muted)}
+  .mono{font-family:ui-monospace,Consolas,monospace;font-size:.78rem;color:var(--muted)}
+  .tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.75rem;white-space:nowrap}
+  .tag.ok{background:rgba(22,163,74,.12);color:var(--good)}
+  .tag.warn{background:rgba(234,179,8,.15);color:#a16207}
+  .actions{display:flex;gap:4px;justify-content:flex-end;flex-wrap:nowrap}
+  tr.detail td{background:var(--chip);font-size:.85rem}
+  .detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media (max-width:700px){.detail-grid{grid-template-columns:1fr}}
+  .detail-grid h4{margin:0 0 6px;font-size:.85rem;color:var(--muted);font-weight:500}
+  .detail-grid div.line{display:flex;justify-content:space-between;gap:10px;padding:2px 0}
+  .empty{text-align:center;color:var(--muted);padding:30px}
+  .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(90px);background:var(--text);color:var(--bg);padding:10px 18px;border-radius:12px;transition:transform .3s;z-index:50;font-size:.9rem}
+  .toast.show{transform:translateX(-50%) translateY(0)}
+  .hidden{display:none !important}
+</style>
+</head>
+<body>
+<header>
+  <h1>🛡️ หลังบ้าน · หารค่าอาหาร</h1>
+  <span class="who" id="who"></span>
+  <a class="icon-btn" href="./" style="text-decoration:none">🍜 ไปหน้าเว็บ</a>
+  <button class="icon-btn hidden" id="logoutBtn">ออกจากระบบ</button>
+</header>
+
+<main>
+  <!-- not configured -->
+  <div class="card login hidden" id="noConfig">
+    <h2>ยังไม่ได้ตั้งค่า Supabase</h2>
+    <p>ใส่ SUPABASE_URL และ SUPABASE_ANON_KEY ใน config.js ก่อน</p>
+  </div>
+
+  <!-- login -->
+  <form class="card login hidden" id="loginForm">
+    <h2>เข้าสู่ระบบแอดมิน</h2>
+    <p>ใช้บัญชีที่สร้างไว้ใน Supabase → Authentication</p>
+    <input type="email" id="email" placeholder="อีเมล" autocomplete="username" required>
+    <input type="password" id="password" placeholder="รหัสผ่าน" autocomplete="current-password" required>
+    <button class="btn" type="submit" id="loginBtn">เข้าสู่ระบบ</button>
+    <div class="err" id="loginErr"></div>
+  </form>
+
+  <!-- not admin -->
+  <div class="card login hidden" id="notAdmin">
+    <h2>⛔ ไม่มีสิทธิ์แอดมิน</h2>
+    <p>บัญชีนี้ล็อกอินได้ แต่ยังไม่ได้ถูกเพิ่มในตาราง admins (ดูคำสั่งท้ายไฟล์ supabase/003_admin.sql)</p>
+    <button class="btn ghost" id="logoutBtn2">ออกจากระบบ</button>
+  </div>
+
+  <!-- dashboard -->
+  <div id="dash" class="hidden">
+    <div class="stats" id="stats"></div>
+
+    <div class="card">
+      <div class="toolbar">
+        <input type="search" id="search" placeholder="🔎 ค้นหาชื่อบิล, ชื่อคน หรือรหัสบิล">
+        <button class="btn ghost" id="refreshBtn">↻ รีเฟรช</button>
+        <button class="btn danger" id="delSelBtn" disabled>🗑️ ลบที่เลือก (0)</button>
+        <span class="row" style="gap:6px">
+          <span class="muted" style="font-size:.85rem">ลบบิลที่ไม่ได้แก้เกิน</span>
+          <input type="number" id="oldDays" value="90" min="1" style="width:76px">
+          <span class="muted" style="font-size:.85rem">วัน</span>
+          <button class="btn ghost" id="delOldBtn">ลบ</button>
+        </span>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr>
+            <th><input type="checkbox" id="checkAll" title="เลือกทั้งหมด"></th>
+            <th>ชื่อบิล</th><th class="num">ยอดรวม</th><th class="num">คน</th><th class="num">เมนู</th>
+            <th>สิทธิ์แก้ไข</th><th>สร้างเมื่อ</th><th>แก้ไขล่าสุด</th><th></th>
+          </tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div class="row" style="justify-content:space-between;margin-top:12px">
+        <span class="muted" id="count" style="font-size:.85rem"></span>
+        <button class="btn ghost" id="moreBtn">โหลดเพิ่ม</button>
+      </div>
+    </div>
+  </div>
+</main>
+<div class="toast" id="toast"></div>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>'฿'+Number(n||0).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2});
+const dt=s=>new Date(s).toLocaleString('th-TH',{day:'numeric',month:'short',year:'2-digit',hour:'2-digit',minute:'2-digit'});
+const show=(id,on)=>$(id).classList.toggle('hidden',!on);
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),2200)}
+async function copy(text){try{await navigator.clipboard.writeText(text)}catch(e){const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}
+function randId(n){const a=new Uint8Array(n);crypto.getRandomValues(a);return Array.from(a,b=>'abcdefghijklmnopqrstuvwxyz0123456789'[b%36]).join('')}
+try{const t=localStorage.getItem('billsplit-v1-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}
+
+const CFG=window.APP_CONFIG||{};
+const ONLINE=!!(CFG.SUPABASE_URL&&CFG.SUPABASE_ANON_KEY&&window.supabase);
+const sb=ONLINE?window.supabase.createClient(CFG.SUPABASE_URL,CFG.SUPABASE_ANON_KEY):null;
+const appUrl=id=>location.origin+location.pathname.replace(/admin(\.html)?$/,'')+'#b='+id;
+
+const PAGE=50;
+let rows=[], total=0, selected=new Set(), openId=null, searchTimer=null, loading=false;
+
+function rpcError(error){
+  console.error(error);
+  if(/forbidden/.test(error.message||'')){toast('⛔ ไม่มีสิทธิ์ — ล็อกอินใหม่');boot();return}
+  toast('⚠️ '+(error.message||'เกิดข้อผิดพลาด'));
+}
+
+/* ---------- auth ---------- */
+async function boot(){
+  ['#noConfig','#loginForm','#notAdmin','#dash'].forEach(id=>show(id,false));
+  show('#logoutBtn',false);$('#who').textContent='';
+  if(!ONLINE){show('#noConfig',true);return}
+  const {data:{session}}=await sb.auth.getSession();
+  if(!session){show('#loginForm',true);$('#email').focus();return}
+  $('#who').textContent=session.user.email;show('#logoutBtn',true);
+  const {data:isAdmin,error}=await sb.rpc('is_admin');
+  if(error||isAdmin!==true){show('#notAdmin',true);if(error)console.error(error);return}
+  show('#dash',true);
+  loadStats();loadRows(true);
+}
+$('#loginForm').onsubmit=async e=>{
+  e.preventDefault();
+  $('#loginErr').textContent='';$('#loginBtn').disabled=true;
+  const {error}=await sb.auth.signInWithPassword({email:$('#email').value.trim(),password:$('#password').value});
+  $('#loginBtn').disabled=false;$('#password').value='';
+  if(error){$('#loginErr').textContent=/invalid/i.test(error.message)?'อีเมลหรือรหัสผ่านไม่ถูกต้อง':error.message;return}
+  boot();
+};
+async function logout(){await sb.auth.signOut();boot()}
+$('#logoutBtn').onclick=logout;$('#logoutBtn2').onclick=logout;
+
+/* ---------- data ---------- */
+async function loadStats(){
+  const {data,error}=await sb.rpc('admin_stats');
+  if(error)return rpcError(error);
+  const s=data[0]||{};
+  $('#stats').innerHTML=[
+    ['🧾 บิลทั้งหมด',(s.bills||0).toLocaleString('th-TH')],
+    ['✨ สร้างใน 7 วัน',(s.created_7d||0).toLocaleString('th-TH')],
+    ['✏️ แก้ไขวันนี้',(s.updated_today||0).toLocaleString('th-TH')],
+    ['⚠️ ไม่มีรหัสแก้ไข',(s.no_key||0).toLocaleString('th-TH')],
+    ['💰 ยอดรวมทุกบิล',fmt(s.grand_total)],
+  ].map(([k,v])=>`<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+}
+async function loadRows(reset){
+  if(loading)return;loading=true;
+  if(reset){rows=[];selected.clear();openId=null}
+  const {data,error}=await sb.rpc('admin_list_bills',{p_search:$('#search').value.trim(),p_limit:PAGE,p_offset:rows.length});
+  loading=false;
+  if(error)return rpcError(error);
+  rows=rows.concat(data||[]);
+  total=data&&data.length?Number(data[0].total_count):(reset?0:total);
+  render();
+}
+async function fetchBill(id){
+  const {data,error}=await sb.rpc('get_bill',{p_id:id});
+  if(error){rpcError(error);return null}
+  return data;
+}
+
+/* ---------- render ---------- */
+function render(){
+  if(!rows.length){$('#rows').innerHTML=`<tr><td colspan="9" class="empty">${$('#search').value?'ไม่พบบิลที่ค้นหา':'ยังไม่มีบิล'}</td></tr>`}
+  else $('#rows').innerHTML=rows.map(r=>`
+    <tr class="bill" data-id="${esc(r.id)}">
+      <td><input type="checkbox" data-sel ${selected.has(r.id)?'checked':''}></td>
+      <td class="title" data-act="toggle">${r.title?esc(r.title):'<span class="muted">(ไม่มีชื่อ)</span>'}<div class="mono">${esc(r.id)}</div></td>
+      <td class="num">${fmt(r.total)}</td>
+      <td class="num">${r.people}</td>
+      <td class="num">${r.items}</td>
+      <td>${r.has_key?'<span class="tag ok">🔑 มีเจ้าของ</span>':'<span class="tag warn">⚠️ ไม่มีรหัส</span>'}</td>
+      <td class="muted" style="white-space:nowrap">${dt(r.created_at)}</td>
+      <td class="muted" style="white-space:nowrap">${dt(r.updated_at)}</td>
+      <td><div class="actions">
+        <button class="btn ghost small" data-act="open" title="เปิดบิลในหน้าเว็บ (แก้ไขได้ในฐานะแอดมิน)">✏️ เปิด/แก้ไข</button>
+        <button class="btn ghost small" data-act="key" title="ออกลิงก์แก้ไขใหม่ให้เจ้าของบิล">🔑 ลิงก์ใหม่</button>
+        <button class="btn ghost small" data-act="view" title="คัดลอกลิงก์ดูอย่างเดียว">🔗</button>
+        <button class="btn danger small" data-act="del" title="ลบบิล">🗑️</button>
+      </div></td>
+    </tr>${openId===r.id?`<tr class="detail"><td></td><td colspan="8" id="detail">กำลังโหลด…</td></tr>`:''}`).join('');
+  $('#count').textContent=rows.length?`แสดง ${rows.length.toLocaleString('th-TH')} จาก ${total.toLocaleString('th-TH')} บิล`:'';
+  show('#moreBtn',rows.length<total);
+  $('#checkAll').checked=rows.length>0&&rows.every(r=>selected.has(r.id));
+  $('#delSelBtn').disabled=!selected.size;
+  $('#delSelBtn').textContent=`🗑️ ลบที่เลือก (${selected.size})`;
+  if(openId)renderDetail(openId);
+}
+async function renderDetail(id){
+  const d=await fetchBill(id);
+  const el=$('#detail'); if(!el||openId!==id)return;
+  if(!d){el.textContent='ไม่พบข้อมูล (อาจถูกลบไปแล้ว)';return}
+  const people=Array.isArray(d.people)?d.people:[], items=Array.isArray(d.items)?d.items:[];
+  const name=pid=>(people.find(p=>p.id===pid)||{}).name||'?';
+  el.innerHTML=`<div class="detail-grid">
+    <div><h4>👥 คนร่วมโต๊ะ (${people.length})</h4>${people.map(p=>`<div class="line"><span>${esc(p.name)}</span><span class="muted">${+p.paid?'จ่ายไป '+fmt(p.paid):''}</span></div>`).join('')||'<span class="muted">-</span>'}</div>
+    <div><h4>🧾 รายการอาหาร (${items.length})</h4>${items.map(i=>{
+      const eaters=Object.entries(i.eaters||{}).filter(([,w])=>w>0).map(([pid,w])=>name(pid)+(w>1?'×'+w:''));
+      return `<div class="line"><span>${esc(i.name)} ×${esc(i.qty||1)} <span class="muted">${eaters.length?'· '+esc(eaters.join(', ')):'· ทุกคน'}</span></span><span>${fmt((+i.price||0)*(+i.qty||1))}</span></div>`}).join('')||'<span class="muted">-</span>'}</div>
+  </div>`;
+}
+
+/* ---------- actions ---------- */
+$('#rows').addEventListener('change',e=>{
+  if(!e.target.matches('[data-sel]'))return;
+  const id=e.target.closest('tr').dataset.id;
+  e.target.checked?selected.add(id):selected.delete(id);render();
+});
+$('#checkAll').onchange=e=>{rows.forEach(r=>e.target.checked?selected.add(r.id):selected.delete(r.id));render()};
+$('#rows').addEventListener('click',async e=>{
+  const b=e.target.closest('[data-act]'); if(!b)return;
+  const id=b.closest('tr').dataset.id, r=rows.find(x=>x.id===id), label=r&&r.title?`"${r.title}"`:id;
+  const act=b.dataset.act;
+  if(act==='toggle'){openId=openId===id?null:id;render()}
+  if(act==='open')window.open(appUrl(id),'_blank');
+  if(act==='view'){await copy(appUrl(id));toast('คัดลอกลิงก์ดูอย่างเดียวแล้ว 🔗')}
+  if(act==='key'){
+    if(!confirm(`ออกลิงก์แก้ไขใหม่ให้บิล ${label}?\n\nลิงก์แก้ไขเดิมของเจ้าของ (ถ้ามี) จะใช้แก้ไม่ได้อีก\nแล้วส่งลิงก์ใหม่นี้ให้เจ้าของบิลแทน`))return;
+    const key=randId(24);
+    const {error}=await sb.rpc('admin_reset_key',{p_id:id,p_key:key});
+    if(error)return rpcError(error);
+    await copy(appUrl(id)+'&k='+key);
+    toast('คัดลอกลิงก์แก้ไขใหม่แล้ว ✏️ ส่งให้เจ้าของบิลได้เลย');
+    loadStats();loadRows(true);
+  }
+  if(act==='del')deleteBills([id],`ลบบิล ${label}?`);
+});
+async function deleteBills(ids,msg){
+  if(!confirm(msg+'\n\n⚠️ ลบถาวร กู้คืนไม่ได้'))return;
+  const {data,error}=await sb.rpc('admin_delete_bills',{p_ids:ids});
+  if(error)return rpcError(error);
+  toast(`ลบแล้ว ${data} บิล 🗑️`);
+  loadStats();loadRows(true);
+}
+$('#delSelBtn').onclick=()=>deleteBills([...selected],`ลบบิลที่เลือก ${selected.size} บิล?`);
+$('#delOldBtn').onclick=async()=>{
+  const days=parseInt($('#oldDays').value);
+  if(!(days>=1))return toast('ใส่จำนวนวันให้ถูกต้อง');
+  if(!confirm(`ลบทุกบิลที่ไม่มีใครแก้ไขเกิน ${days} วัน?\n\n⚠️ ลบถาวร กู้คืนไม่ได้`))return;
+  const {data,error}=await sb.rpc('admin_delete_older_than',{p_days:days});
+  if(error)return rpcError(error);
+  toast(`ลบแล้ว ${data} บิล 🗑️`);loadStats();loadRows(true);
+};
+$('#search').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>loadRows(true),300)};
+$('#refreshBtn').onclick=()=>{loadStats();loadRows(true)};
+$('#moreBtn').onclick=()=>loadRows(false);
+if(sb)sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT')boot()});
+
+boot();
+</script>
+</body>
+</html>
