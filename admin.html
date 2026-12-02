@@ -278,11 +278,24 @@ $('#rows').addEventListener('click',async e=>{
   }
   if(act==='del')deleteBills([id],`ลบบิล ${label}?`);
 });
+// tell pages that have these bills open to reload now (they then see "บิลถูกลบแล้ว")
+async function notifyChanged(ids){
+  await Promise.all(ids.slice(0,100).map(id=>new Promise(res=>{
+    const ch=sb.channel('bill-'+id);
+    const done=()=>{try{sb.removeChannel(ch)}catch(e){}res()};
+    const timer=setTimeout(done,5000);
+    ch.subscribe(async st=>{
+      if(st==='SUBSCRIBED'){await ch.send({type:'broadcast',event:'changed',payload:{id}});clearTimeout(timer);done()}
+      else if(st==='CHANNEL_ERROR'||st==='TIMED_OUT'){clearTimeout(timer);done()}
+    });
+  })));
+}
 async function deleteBills(ids,msg){
   if(!confirm(msg+'\n\n⚠️ ลบถาวร กู้คืนไม่ได้'))return;
   const {data,error}=await sb.rpc('admin_delete_bills',{p_ids:ids});
   if(error)return rpcError(error);
   toast(`ลบแล้ว ${data} บิล 🗑️`);
+  notifyChanged(ids);
   loadStats();loadRows(true);
 }
 $('#delSelBtn').onclick=()=>deleteBills([...selected],`ลบบิลที่เลือก ${selected.size} บิล?`);

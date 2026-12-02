@@ -108,7 +108,11 @@
   /* view-only mode */
   .ro-banner{display:none;max-width:1180px;margin:16px auto 0;padding:10px 16px;border-radius:12px;background:var(--chip);border:1px solid var(--line);font-size:.9rem;text-align:center}
   @media (max-width:1220px){.ro-banner{margin:16px 20px 0}}
-  body.readonly .ro-banner{display:block}
+  body.readonly:not(.deleted) .ro-banner{display:block}
+  .del-banner{display:none;max-width:1180px;margin:16px auto 0;padding:10px 16px;border-radius:12px;background:rgba(220,38,38,.1);color:var(--bad);border:1px solid rgba(220,38,38,.25);font-size:.9rem;text-align:center}
+  @media (max-width:1220px){.del-banner{margin:16px 20px 0}}
+  body.deleted .del-banner{display:block}
+  body.deleted .admin-banner{display:none !important}
   .admin-banner{display:none;max-width:1180px;margin:16px auto 0;padding:10px 16px;border-radius:12px;background:#1e293b;color:#fff;font-size:.9rem;text-align:center}
   .admin-banner a{color:#ffb347}
   @media (max-width:1220px){.admin-banner{margin:16px 20px 0}}
@@ -133,6 +137,7 @@
 </header>
 
 <div class="ro-banner">👀 คุณกำลังดูบิลนี้แบบ <b>ดูอย่างเดียว</b> — ตัวเลขจะอัปเดตเองเมื่อเจ้าของบิลแก้ไข</div>
+<div class="del-banner">🗑️ <b>บิลนี้ถูกลบแล้ว</b> — กด ➕ บิลใหม่ เพื่อเริ่มบิลใหม่</div>
 <div class="admin-banner">🛡️ <b>โหมดแอดมิน</b> — คุณกำลังแก้ไขบิลของผู้ใช้ในฐานะผู้ดูแล · <a href="admin.html">กลับหลังบ้าน</a></div>
 <main>
   <section>
@@ -240,11 +245,29 @@ const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const KKEY=KEY+'-keys';
 const getKey=id=>(lsGet(KKEY)||{})[id]||null;
 function setKey(id,k){const m=lsGet(KKEY)||{};if(k)m[id]=k;else delete m[id];lsSet(KKEY,m)}
-let editKey=null, adminMode=false;
-const canEdit=()=>!ONLINE||!!editKey||adminMode;
+let editKey=null, adminMode=false, deleted=false;
+const canEdit=()=>!deleted&&(!ONLINE||!!editKey||adminMode);
+
+// bills this browser has seen on the server — so "not found" later means it was deleted, not "not saved yet"
+const RMKEY=KEY+'-remote';
+const isRemote=id=>!!(lsGet(RMKEY)||{})[id];
+function markRemote(id,on){const m=lsGet(RMKEY)||{};if(on)m[id]=1;else delete m[id];lsSet(RMKEY,m)}
+const PAGE_LOADED=Date.now();
+function billDeleted(id){
+  clearTimeout(syncTimer);clearTimeout(retryTimer);
+  try{localStorage.removeItem(KEY+':'+id)}catch(e){}
+  setKey(id,null);markRemote(id,false);
+  lsSet(RKEY,(lsGet(RKEY)||[]).filter(r=>r.id!==id));
+  editKey=null;deleted=true;
+  applyingRemote=true;S=blank();$('#billTitle').value='';renderAll();applyingRemote=false;
+  renderRecent();setStatus('deleted');
+  toast('🗑️ บิลนี้ถูกลบแล้ว');
+}
+
 function applyMode(){
   const ro=!canEdit();
   document.body.classList.toggle('readonly',ro);
+  document.body.classList.toggle('deleted',deleted);
   document.body.classList.toggle('admin',adminMode&&!editKey);
   $('#editLinkBtn').classList.toggle('hidden-btn',!editKey);
   document.querySelectorAll('main input, main select:not(#recentBills)').forEach(el=>el.disabled=ro);
@@ -279,6 +302,7 @@ async function pushNow(){
     }
     setStatus('error');retryTimer=setTimeout(pushNow,5000);return;
   }
+  markRemote(id,true);
   // tell everyone viewing this bill to reload it from the database
   if(channel)channel.send({type:'broadcast',event:'changed',payload:{id}});
   if(!syncTimer)setStatus('saved'); // another edit may already be queued
@@ -299,7 +323,14 @@ async function fetchLatest(){
   const {data,error}=await sb.rpc('get_bill',{p_id:id});
   if(id!==billId)return;
   if(error){console.error(error);setStatus('error');return}
-  if(data)applyRemote(data);
+  if(!data&&deleted){setStatus('deleted');return}
+  if(data){markRemote(id,true);applyRemote(data)}
+  else if(!deleted&&(S._ts||S.people.length||S.items.length)){
+    // not on the server but we have a copy here: deleted (by admin), unless it's a fresh bill
+    // from this browser that simply hasn't been uploaded yet
+    const unsentLocal=canEdit()&&!isRemote(id)&&S._ts>PAGE_LOADED-10*60*1000;
+    if(!unsentLocal){billDeleted(id);return}
+  }
   if(canEdit()&&((!data&&S._ts)||(data&&newer(S,data))))scheduleSync(); // local copy is newer → push it up
   else if(syncState!=='saving')setStatus('saved');
 }
@@ -318,7 +349,7 @@ function subscribe(id){
 async function openBill(id,key=null){
   if(channel){sb.removeChannel(channel);channel=null}
   clearTimeout(syncTimer);clearTimeout(retryTimer);
-  billId=id;viewers=1;undoStack=[];lastBody='';openDetail.clear();
+  billId=id;viewers=1;undoStack=[];lastBody='';openDetail.clear();deleted=false;
   if(key)setKey(id,key);
   editKey=getKey(id);
   // keep the edit key out of the address bar so copying the URL never leaks edit rights
@@ -333,7 +364,7 @@ async function openBill(id,key=null){
 
 function setStatus(s){syncState=s;renderStatus()}
 function renderStatus(){
-  const m={local:['💾','บันทึกในเครื่อง'],loading:['⏳','กำลังโหลด…'],saving:['⏳','กำลังบันทึก…'],saved:['☁️','บันทึกออนไลน์แล้ว'],error:['⚠️','ออฟไลน์ — จะลองใหม่']};
+  const m={local:['💾','บันทึกในเครื่อง'],loading:['⏳','กำลังโหลด…'],saving:['⏳','กำลังบันทึก…'],saved:['☁️','บันทึกออนไลน์แล้ว'],error:['⚠️','ออฟไลน์ — จะลองใหม่'],deleted:['🗑️','บิลถูกลบแล้ว']};
   const [i,t]=m[syncState]||m.local;
   const el=$('#syncStatus');
   el.innerHTML=`${i}<span class="st-text"> ${t}</span>${ONLINE&&viewers>1?` · 👀 ${viewers}`:''}`;
