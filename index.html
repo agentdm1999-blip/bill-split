@@ -105,6 +105,17 @@
   @media (max-width:640px){.st-text{display:none} header h1{font-size:1.05rem}}
   .title-input{width:100%;font-size:1.1rem;font-weight:500;border:none;background:transparent;padding:4px 2px;border-bottom:2px dashed var(--line);border-radius:0}
   .title-input:focus{box-shadow:none;border-bottom-color:var(--accent)}
+  /* view-only mode */
+  .ro-banner{display:none;max-width:1180px;margin:16px auto 0;padding:10px 16px;border-radius:12px;background:var(--chip);border:1px solid var(--line);font-size:.9rem;text-align:center}
+  @media (max-width:1220px){.ro-banner{margin:16px 20px 0}}
+  body.readonly .ro-banner{display:block}
+  body.readonly #addPersonForm, body.readonly #addItemForm, body.readonly .del, body.readonly .mini,
+  body.readonly [data-act="payAll"], body.readonly #clearPaid, body.readonly #resetBtn, body.readonly #undoBtn,
+  body.readonly .edit-only, body.readonly .hint-edit{display:none !important}
+  body.readonly .eater{cursor:default}
+  body.readonly .eater:not(.on){display:none}
+  body.readonly input:disabled{opacity:1;color:var(--text);-webkit-text-fill-color:var(--text);cursor:default}
+  body.readonly .title-input{border-bottom-color:transparent}
 </style>
 </head>
 <body>
@@ -116,6 +127,7 @@
   <button class="icon-btn" id="themeBtn" title="สลับธีม">🌙</button>
 </header>
 
+<div class="ro-banner">👀 คุณกำลังดูบิลนี้แบบ <b>ดูอย่างเดียว</b> — ตัวเลขจะอัปเดตเองเมื่อเจ้าของบิลแก้ไข</div>
 <main>
   <section>
     <!-- Bill -->
@@ -147,7 +159,7 @@
         <button class="btn" type="submit">+ เพิ่ม</button>
       </form>
       <div id="items"></div>
-      <p class="hint">💡 คลิกชื่อคน = กิน/ไม่กิน · คลิกขวา (หรือกดค้าง) = เพิ่มสัดส่วน เช่น กิน 2 ส่วน · ไม่เลือกใคร = หารทุกคน</p>
+      <p class="hint hint-edit">💡 คลิกชื่อคน = กิน/ไม่กิน · คลิกขวา (หรือกดค้าง) = เพิ่มสัดส่วน เช่น กิน 2 ส่วน · ไม่เลือกใคร = หารทุกคน</p>
     </div>
 
   </section>
@@ -177,7 +189,8 @@
       <div class="card">
         <div class="row" style="flex-wrap:wrap">
           <button class="btn" id="copyBtn">📋 คัดลอกสรุป</button>
-          <button class="btn ghost" id="shareBtn">🔗 แชร์ลิงก์</button>
+          <button class="btn ghost" id="shareBtn">🔗 แชร์ลิงก์ (ดูอย่างเดียว)</button>
+          <button class="btn ghost edit-only" id="editLinkBtn">✏️ ลิงก์แก้ไข</button>
           <button class="btn ghost" id="resetBtn">🗑️ ล้างบิลนี้</button>
         </div>
       </div>
@@ -209,11 +222,25 @@ const RKEY=KEY+'-recent';
 let billId=null, channel=null, syncTimer=null, retryTimer=null, syncState='local', viewers=1;
 let lastBody='', applyingRemote=false;
 
-function newBillId(){const a=new Uint8Array(14);crypto.getRandomValues(a);return Array.from(a,b=>'abcdefghijklmnopqrstuvwxyz0123456789'[b%36]).join('')}
+function randId(n){const a=new Uint8Array(n);crypto.getRandomValues(a);return Array.from(a,b=>'abcdefghijklmnopqrstuvwxyz0123456789'[b%36]).join('')}
+const newBillId=()=>randId(14);
 function billIdFromUrl(){const m=location.hash.match(/b=([a-z0-9]{8,64})/);return m?m[1]:null}
+function keyFromUrl(){const m=location.hash.match(/k=([a-z0-9]{20,64})/);return m?m[1]:null}
 const cacheKey=()=>KEY+':'+billId;
 const lsGet=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+
+// edit keys: whoever holds a bill's key can edit it; the normal share link has no key = view only
+const KKEY=KEY+'-keys';
+const getKey=id=>(lsGet(KKEY)||{})[id]||null;
+function setKey(id,k){const m=lsGet(KKEY)||{};if(k)m[id]=k;else delete m[id];lsSet(KKEY,m)}
+let editKey=null;
+const canEdit=()=>!ONLINE||!!editKey;
+function applyMode(){
+  const ro=!canEdit();
+  document.body.classList.toggle('readonly',ro);
+  document.querySelectorAll('main input, main select:not(#recentBills)').forEach(el=>el.disabled=ro);
+}
 function bodyOf(s){const {_ts,_by,...r}=s;return JSON.stringify(r)}
 function newer(a,b){const ta=a._ts||0,tb=b._ts||0;return ta>tb||(ta===tb&&ta>0&&(a._by||'')>(b._by||''))}
 
@@ -222,19 +249,29 @@ function save(){
   const body=bodyOf(S);
   if(body===lastBody)return;
   lastBody=body;
-  if(!applyingRemote){S._ts=Date.now();S._by=clientId;scheduleSync()}
+  if(!applyingRemote&&canEdit()){S._ts=Date.now();S._by=clientId;scheduleSync()}
   lsSet(cacheKey(),S);
   rememberBill();
 }
-function scheduleSync(){if(!ONLINE)return;setStatus('saving');clearTimeout(syncTimer);syncTimer=setTimeout(pushNow,350)}
+function scheduleSync(){if(!ONLINE||!canEdit())return;setStatus('saving');clearTimeout(syncTimer);syncTimer=setTimeout(pushNow,350)}
 async function pushNow(){
   clearTimeout(retryTimer);syncTimer=null;
+  if(!canEdit())return;
   const id=billId, snap=JSON.parse(JSON.stringify(S));
-  if(channel)channel.send({type:'broadcast',event:'state',payload:{id,data:snap}});
-  const {error}=await sb.rpc('save_bill',{p_id:id,p_data:snap});
+  const {error}=await sb.rpc('save_bill',{p_id:id,p_data:snap,p_key:editKey});
   if(id!==billId)return;
-  if(error){console.error(error);setStatus('error');retryTimer=setTimeout(pushNow,5000)}
-  else if(!syncTimer)setStatus('saved'); // another edit may already be queued
+  if(error){
+    console.error(error);
+    if(/forbidden|invalid edit key/.test(error.message||'')){
+      // this key is not valid for the bill → drop to view-only and reload the real data
+      setKey(id,null);editKey=null;applyMode();renderAll();S._ts=0;
+      toast('🔒 ลิงก์นี้ไม่มีสิทธิ์แก้ไข — เปิดแบบดูอย่างเดียว');fetchLatest();return;
+    }
+    setStatus('error');retryTimer=setTimeout(pushNow,5000);return;
+  }
+  // tell everyone viewing this bill to reload it from the database
+  if(channel)channel.send({type:'broadcast',event:'changed',payload:{id}});
+  if(!syncTimer)setStatus('saved'); // another edit may already be queued
 }
 function applyRemote(data){
   if(!data||!newer(data,S))return false;
@@ -253,12 +290,14 @@ async function fetchLatest(){
   if(id!==billId)return;
   if(error){console.error(error);setStatus('error');return}
   if(data)applyRemote(data);
-  if((!data&&S._ts)||(data&&newer(S,data)))scheduleSync(); // local copy is newer → push it up
+  if(canEdit()&&((!data&&S._ts)||(data&&newer(S,data))))scheduleSync(); // local copy is newer → push it up
   else if(syncState!=='saving')setStatus('saved');
 }
 function subscribe(id){
   const ch=sb.channel('bill-'+id,{config:{broadcast:{self:false},presence:{key:clientId}}});
-  ch.on('broadcast',{event:'state'},({payload})=>{if(payload&&payload.id===billId)applyRemote(payload.data)})
+  // broadcasts only say "something changed"; the data itself is always read from the database
+  let t=null;
+  ch.on('broadcast',{event:'changed'},({payload})=>{if(payload&&payload.id===billId){clearTimeout(t);t=setTimeout(fetchLatest,150)}})
     .on('presence',{event:'sync'},()=>{viewers=Object.keys(ch.presenceState()).length||1;renderStatus()})
     .subscribe(async st=>{
       if(st==='SUBSCRIBED'){await ch.track({t:Date.now()});fetchLatest()}
@@ -266,11 +305,15 @@ function subscribe(id){
     });
   channel=ch;
 }
-async function openBill(id){
+async function openBill(id,key=null){
   if(channel){sb.removeChannel(channel);channel=null}
   clearTimeout(syncTimer);clearTimeout(retryTimer);
   billId=id;viewers=1;undoStack=[];lastBody='';openDetail.clear();
-  if(billIdFromUrl()!==id)history.replaceState(null,'','#b='+id);
+  if(key)setKey(id,key);
+  editKey=getKey(id);
+  // keep the edit key out of the address bar so copying the URL never leaks edit rights
+  if(location.hash!=='#b='+id)history.replaceState(null,'','#b='+id);
+  applyMode();
   applyingRemote=true;S={...blank(),...(lsGet(cacheKey())||{})};$('#billTitle').value=S.title||'';renderAll();applyingRemote=false;
   if(!ONLINE){setStatus('local');return}
   setStatus('loading');
@@ -311,11 +354,11 @@ function rememberBill(){
 function renderRecent(){
   const list=lsGet(RKEY)||[];
   $('#recentBills').innerHTML=`<option value="">📂 บิลล่าสุด (${list.length})</option>`+list.map(r=>
-    `<option value="${r.id}" ${r.id===billId?'selected':''}>${esc(r.title||'บิลไม่มีชื่อ')} · ${fmt(r.total||0)} · ${new Date(r.ts).toLocaleDateString('th-TH',{day:'numeric',month:'short'})}</option>`).join('');
+    `<option value="${r.id}" ${r.id===billId?'selected':''}>${ONLINE&&!getKey(r.id)?'👀 ':''}${esc(r.title||'บิลไม่มีชื่อ')} · ${fmt(r.total||0)} · ${new Date(r.ts).toLocaleDateString('th-TH',{day:'numeric',month:'short'})}</option>`).join('');
 }
 
 function snapshot(){undoStack.push(JSON.stringify(S));if(undoStack.length>50)undoStack.shift()}
-function undo(){if(!undoStack.length)return toast('ไม่มีอะไรให้ย้อนแล้ว');S=JSON.parse(undoStack.pop());renderAll();toast('ย้อนกลับแล้ว ↶')}
+function undo(){if(!canEdit())return;if(!undoStack.length)return toast('ไม่มีอะไรให้ย้อนแล้ว');S=JSON.parse(undoStack.pop());renderAll();toast('ย้อนกลับแล้ว ↶')}
 
 function initials(n){n=n.trim();return n?[...n][0].toUpperCase():'?'}
 function personById(id){return S.people.find(p=>p.id===id)}
@@ -437,7 +480,7 @@ function renderSummary(){
     sEl.innerHTML=(st.out.length?st.out.map(t=>`<div class="settle">${avatar(t.from)}<b>${esc(t.from.name)}</b><span class="arrow">→</span>${avatar(t.to)}<b>${esc(t.to.name)}</b><span class="money">${fmt(t.amt)}</span></div>`).join(''):'<div class="hint">✅ เคลียร์กันครบแล้ว!</div>')+
       (Math.abs(diff)>0.01?`<div class="hint" style="color:${diff<0?'var(--bad)':'var(--muted)'}">${diff<0?`⚠️ ยอดที่จ่ายรวม ${fmt(st.totalPaid)} ยังขาดอีก ${fmt(-diff)}`:`ยอดที่จ่ายรวมเกินมา ${fmt(diff)}`}</div>`:'');
   }
-  save();
+  save();applyMode();
 }
 function renderTitle(){
   const t=$('#billTitle'); if(document.activeElement!==t)t.value=S.title||'';
@@ -490,6 +533,7 @@ function eaterAction(btn,delta){
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-act]'); if(!b)return;
   const act=b.dataset.act;
+  if(!canEdit()&&act!=='toggleDetail')return;
   if(act==='delPerson'){snapshot();const id=b.closest('.person').dataset.id;S.people=S.people.filter(p=>p.id!==id);S.items.forEach(i=>delete (i.eaters||{})[id]);renderAll()}
   if(act==='delItem'){snapshot();S.items=S.items.filter(i=>i.id!==b.closest('.item').dataset.id);renderAll()}
   if(act==='toggleEater'){snapshot();eaterAction(b,0)}
@@ -497,9 +541,9 @@ document.addEventListener('click',e=>{
   if(act==='toggleDetail'){const id=b.dataset.pid;openDetail.has(id)?openDetail.delete(id):openDetail.add(id);renderSummary()}
   if(act==='payAll'){snapshot();const c=compute();S.people.forEach(p=>p.paid=p.id===b.dataset.pid?Math.round(c.collected*100)/100:0);$('#paidList').dataset.sig='';renderSummary()}
 });
-document.addEventListener('contextmenu',e=>{const b=e.target.closest('.eater');if(!b)return;e.preventDefault();snapshot();eaterAction(b,1)});
+document.addEventListener('contextmenu',e=>{const b=e.target.closest('.eater');if(!b||!canEdit())return;e.preventDefault();snapshot();eaterAction(b,1)});
 // long-press for mobile
-let lp;document.addEventListener('touchstart',e=>{const b=e.target.closest('.eater');if(!b)return;lp=setTimeout(()=>{snapshot();eaterAction(b,1);lp='done'},500)},{passive:true});
+let lp;document.addEventListener('touchstart',e=>{const b=e.target.closest('.eater');if(!b||!canEdit())return;lp=setTimeout(()=>{snapshot();eaterAction(b,1);lp='done'},500)},{passive:true});
 document.addEventListener('touchend',e=>{if(lp==='done'){e.preventDefault()}clearTimeout(lp);lp=null});
 
 $('#clearPaid').onclick=()=>{snapshot();S.people.forEach(p=>p.paid=0);$('#paidList').dataset.sig='';renderSummary()};
@@ -515,20 +559,27 @@ $('#copyBtn').onclick=()=>{
   c.per.forEach(x=>t+=`• ${x.p.name}: ${fmt(x.amt)}\n`);
   const st=settle(c.per);
   if(st&&st.out.length){t+='\n🔁 โอนเงิน\n';st.out.forEach(o=>t+=`• ${o.from.name} → ${o.to.name}: ${fmt(o.amt)}\n`)}
-  if(ONLINE)t+=`\n🔗 ดู/แก้บิล: ${shareUrl()}`;
+  if(ONLINE)t+=`\n🔗 ดูบิล: ${shareUrl()}`;
   copy(t,'คัดลอกสรุปแล้ว 📋');
 };
+// normal share link = view only (no key)
 const shareUrl=()=>location.origin+location.pathname+'#b='+billId;
 $('#shareBtn').onclick=async()=>{
   if(!ONLINE)toast('⚠️ ยังไม่ได้ต่อ Supabase — เพื่อนจะไม่เห็นข้อมูล');
   const url=shareUrl();
   if(navigator.share&&matchMedia('(pointer:coarse)').matches){try{await navigator.share({title:S.title||'หารค่าอาหาร',url});return}catch(e){}}
-  if(ONLINE)copy(url,'คัดลอกลิงก์แล้ว — ส่งให้เพื่อนแก้บิลด้วยกันได้ 🔗');else copy(url,'คัดลอกลิงก์แล้ว (ใช้ได้แค่เครื่องนี้)');
+  if(ONLINE)copy(url,'คัดลอกลิงก์แล้ว — คนที่เปิดจะดูได้อย่างเดียว 👀');else copy(url,'คัดลอกลิงก์แล้ว (ใช้ได้แค่เครื่องนี้)');
+};
+// edit link carries the key — for the owner's other devices or a trusted co-editor
+$('#editLinkBtn').onclick=()=>{
+  if(!editKey)return;
+  if(!confirm('ลิงก์นี้ให้สิทธิ์ "แก้ไข" บิลได้\nส่งให้เฉพาะคนที่ไว้ใจ หรือใช้เปิดบนเครื่องอื่นของคุณเอง\n\nคัดลอกลิงก์แก้ไข?'))return;
+  copy(shareUrl()+'&k='+editKey,'คัดลอกลิงก์แก้ไขแล้ว ✏️');
 };
 $('#resetBtn').onclick=()=>{if(!confirm('ล้างข้อมูลในบิลนี้ทั้งหมด? (ทุกคนที่เปิดบิลนี้จะเห็นด้วย)'))return;snapshot();S={...blank(),_ts:S._ts,_by:S._by};renderAll();toast('ล้างแล้ว (กด ↶ เพื่อย้อน)')};
-$('#newBillBtn').onclick=()=>{openBill(newBillId());toast('สร้างบิลใหม่แล้ว ✨');$('#billTitle').focus()};
+$('#newBillBtn').onclick=()=>{openBill(newBillId(),randId(24));toast('สร้างบิลใหม่แล้ว ✨');$('#billTitle').focus()};
 $('#recentBills').onchange=e=>{if(e.target.value&&e.target.value!==billId)openBill(e.target.value)};
-window.addEventListener('hashchange',()=>{const id=billIdFromUrl();if(id&&id!==billId)openBill(id)});
+window.addEventListener('hashchange',()=>{const id=billIdFromUrl(),k=keyFromUrl();if(id&&(id!==billId||k))openBill(id,k)});
 window.addEventListener('online',()=>{if(ONLINE)fetchLatest()});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&ONLINE)fetchLatest()});
 
@@ -540,13 +591,13 @@ $('#themeBtn').onclick=()=>setTheme(document.documentElement.dataset.theme==='da
 
 // start: open bill from URL, or create a new one (moving over data saved by the old local-only version)
 (function init(){
-  let id=billIdFromUrl();
+  let id=billIdFromUrl(), key=keyFromUrl();
   if(!id){
-    id=newBillId();
+    id=newBillId();key=randId(24);
     const old=lsGet(KEY);
     if(old&&(old.people?.length||old.items?.length)){lsSet(KEY+':'+id,{...blank(),people:old.people||[],items:old.items||[],_ts:Date.now(),_by:clientId});try{localStorage.removeItem(KEY)}catch(e){}}
   }
-  openBill(id);
+  openBill(id,key);
 })();
 </script>
 </body>
