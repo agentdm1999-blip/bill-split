@@ -137,7 +137,7 @@
 </header>
 
 <div class="ro-banner">👀 คุณกำลังดูบิลนี้แบบ <b>ดูอย่างเดียว</b> — ตัวเลขจะอัปเดตเองเมื่อเจ้าของบิลแก้ไข</div>
-<div class="del-banner">🗑️ <b>บิลนี้ถูกลบแล้ว</b> — กด ➕ บิลใหม่ เพื่อเริ่มบิลใหม่</div>
+<div class="del-banner">🗑️ <b>ไม่พบบิลนี้ หรือบิลถูกลบแล้ว</b> — กด ➕ บิลใหม่ เพื่อเริ่มบิลใหม่</div>
 <div class="admin-banner">🛡️ <b>โหมดแอดมิน</b> — คุณกำลังแก้ไขบิลของผู้ใช้ในฐานะผู้ดูแล · <a href="admin.html">กลับหลังบ้าน</a></div>
 <main>
   <section>
@@ -245,8 +245,9 @@ const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const KKEY=KEY+'-keys';
 const getKey=id=>(lsGet(KKEY)||{})[id]||null;
 function setKey(id,k){const m=lsGet(KKEY)||{};if(k)m[id]=k;else delete m[id];lsSet(KKEY,m)}
-let editKey=null, adminMode=false, deleted=false;
-const canEdit=()=>!deleted&&(!ONLINE||!!editKey||adminMode);
+let editKey=null, adminMode=false, deleted=false, loaded=false;
+// online: nothing is editable until the bill has been loaded from Supabase
+const canEdit=()=>!deleted&&(!ONLINE||(loaded&&(!!editKey||adminMode)));
 
 // bills this browser has seen on the server — so "not found" later means it was deleted, not "not saved yet"
 const RMKEY=KEY+'-remote';
@@ -257,16 +258,16 @@ function billDeleted(id){
   clearTimeout(syncTimer);clearTimeout(retryTimer);
   try{localStorage.removeItem(KEY+':'+id)}catch(e){}
   setKey(id,null);markRemote(id,false);
-  lsSet(RKEY,(lsGet(RKEY)||[]).filter(r=>r.id!==id));
+  lsSet(RKEY,recentIds().filter(x=>x!==id));recentInfo.delete(id);
   editKey=null;deleted=true;
   applyingRemote=true;S=blank();$('#billTitle').value='';renderAll();applyingRemote=false;
   renderRecent();setStatus('deleted');
-  toast('🗑️ บิลนี้ถูกลบแล้ว');
+  toast('🗑️ ไม่พบบิลนี้ หรือบิลถูกลบแล้ว');
 }
 
 function applyMode(){
   const ro=!canEdit();
-  document.body.classList.toggle('readonly',ro);
+  document.body.classList.toggle('readonly',ro&&(loaded||!ONLINE)); // no view-only banner while still loading
   document.body.classList.toggle('deleted',deleted);
   document.body.classList.toggle('admin',adminMode&&!editKey);
   $('#editLinkBtn').classList.toggle('hidden-btn',!editKey);
@@ -281,7 +282,7 @@ function save(){
   if(body===lastBody)return;
   lastBody=body;
   if(!applyingRemote&&canEdit()){S._ts=Date.now();S._by=clientId;scheduleSync()}
-  lsSet(cacheKey(),S);
+  if(!ONLINE)lsSet(cacheKey(),S); // online: Supabase is the only place bill data is kept
   rememberBill();
 }
 function scheduleSync(){if(!ONLINE||!canEdit())return;setStatus('saving');clearTimeout(syncTimer);syncTimer=setTimeout(pushNow,350)}
@@ -307,8 +308,8 @@ async function pushNow(){
   if(channel)channel.send({type:'broadcast',event:'changed',payload:{id}});
   if(!syncTimer)setStatus('saved'); // another edit may already be queued
 }
-function applyRemote(data){
-  if(!data||!newer(data,S))return false;
+function applyRemote(data,force=false){
+  if(!data||(!force&&!newer(data,S)))return false;
   const focus=captureFocus();
   applyingRemote=true;
   S={...blank(),...data};
@@ -322,16 +323,21 @@ async function fetchLatest(){
   const id=billId;
   const {data,error}=await sb.rpc('get_bill',{p_id:id});
   if(id!==billId)return;
-  if(error){console.error(error);setStatus('error');return}
-  if(!data&&deleted){setStatus('deleted');return}
-  if(data){markRemote(id,true);applyRemote(data)}
-  else if(!deleted&&(S._ts||S.people.length||S.items.length)){
-    // not on the server but we have a copy here: deleted (by admin), unless it's a fresh bill
-    // from this browser that simply hasn't been uploaded yet
-    const unsentLocal=canEdit()&&!isRemote(id)&&S._ts>PAGE_LOADED-10*60*1000;
-    if(!unsentLocal){billDeleted(id);return}
+  if(error){
+    console.error(error);setStatus('error');
+    if(!loaded){clearTimeout(retryTimer);retryTimer=setTimeout(fetchLatest,3000)} // keep trying until first load works
+    return;
   }
-  if(canEdit()&&((!data&&S._ts)||(data&&newer(S,data))))scheduleSync(); // local copy is newer → push it up
+  const first=!loaded; loaded=true;
+  if(data){
+    deleted=false;markRemote(id,true);
+    if(!applyRemote(data,first))applyMode();
+  }else if(isRemote(id)||(!editKey&&!adminMode)){
+    // not in Supabase: it was deleted (or the link is wrong) — unless it's our own brand-new bill not saved yet
+    if(!deleted)billDeleted(id);else{applyMode();setStatus('deleted')}
+    return;
+  }else applyMode(); // our own new bill: empty until the first edit is saved
+  if(canEdit()&&data&&newer(S,data))scheduleSync(); // an edit made while the fetch was in flight
   else if(syncState!=='saving')setStatus('saved');
 }
 function subscribe(id){
@@ -349,22 +355,25 @@ function subscribe(id){
 async function openBill(id,key=null){
   if(channel){sb.removeChannel(channel);channel=null}
   clearTimeout(syncTimer);clearTimeout(retryTimer);
-  billId=id;viewers=1;undoStack=[];lastBody='';openDetail.clear();deleted=false;
+  billId=id;viewers=1;undoStack=[];lastBody='';openDetail.clear();deleted=false;loaded=false;
   if(key)setKey(id,key);
   editKey=getKey(id);
   // keep the edit key out of the address bar so copying the URL never leaks edit rights
   if(location.hash!=='#b='+id)history.replaceState(null,'','#b='+id);
   applyMode();
-  applyingRemote=true;S={...blank(),...(lsGet(cacheKey())||{})};$('#billTitle').value=S.title||'';renderAll();applyingRemote=false;
+  // online: start empty and show only what Supabase returns (no copy kept in the browser)
+  applyingRemote=true;S={...blank(),...(!ONLINE?(lsGet(cacheKey())||{}):{})};$('#billTitle').value=S.title||'';renderAll();applyingRemote=false;
+  renderRecent();
   if(!ONLINE){setStatus('local');return}
   setStatus('loading');
   subscribe(id);
+  refreshRecent();
   await fetchLatest();
 }
 
 function setStatus(s){syncState=s;renderStatus()}
 function renderStatus(){
-  const m={local:['💾','บันทึกในเครื่อง'],loading:['⏳','กำลังโหลด…'],saving:['⏳','กำลังบันทึก…'],saved:['☁️','บันทึกออนไลน์แล้ว'],error:['⚠️','ออฟไลน์ — จะลองใหม่'],deleted:['🗑️','บิลถูกลบแล้ว']};
+  const m={local:['💾','บันทึกในเครื่อง'],loading:['⏳','กำลังโหลด…'],saving:['⏳','กำลังบันทึก…'],saved:['☁️','บันทึกออนไลน์แล้ว'],error:['⚠️','ออฟไลน์ — จะลองใหม่'],deleted:['🗑️','ไม่พบบิล']};
   const [i,t]=m[syncState]||m.local;
   const el=$('#syncStatus');
   el.innerHTML=`${i}<span class="st-text"> ${t}</span>${ONLINE&&viewers>1?` · 👀 ${viewers}`:''}`;
@@ -384,18 +393,38 @@ function restoreFocus(x){
   if(el){el.focus();try{if(x.s!=null)el.setSelectionRange(x.s,x.e)}catch(_){}}
 }
 
-// recent bills on this device
+// recent bills: this browser only remembers WHICH bills it opened (ids);
+// names, totals and dates come from Supabase, and bills missing there are dropped
+let recentInfo=new Map(), recentTimer=null;
+const recentIds=()=>(lsGet(RKEY)||[]).map(r=>typeof r==='string'?r:r.id).filter(Boolean);
 function rememberBill(){
   if(!S.items.length&&!S.people.length&&!S.title)return;
-  const list=(lsGet(RKEY)||[]).filter(r=>r.id!==billId);
-  list.unshift({id:billId,title:S.title||'',total:compute().grand,ts:Date.now()});
-  lsSet(RKEY,list.slice(0,20));
+  const ids=recentIds();
+  if(ids[0]!==billId)lsSet(RKEY,[billId,...ids.filter(x=>x!==billId)].slice(0,30));
   renderRecent();
 }
+function refreshRecent(){
+  if(!ONLINE)return;
+  clearTimeout(recentTimer);
+  recentTimer=setTimeout(async()=>{
+    const ids=recentIds(); if(!ids.length){recentInfo=new Map();renderRecent();return}
+    const {data,error}=await sb.rpc('get_bill_summaries',{p_ids:ids});
+    if(error){console.error(error);return}
+    recentInfo=new Map((data||[]).map(r=>[r.id,r]));
+    // forget bills that no longer exist in Supabase (keep the open one: it may be new and not saved yet)
+    lsSet(RKEY,ids.filter(id=>recentInfo.has(id)||id===billId));
+    renderRecent();
+  },300);
+}
 function renderRecent(){
-  const list=lsGet(RKEY)||[];
+  const live=S.title||S.people.length||S.items.length;
+  const list=recentIds().map(id=>{
+    if(id===billId&&live&&!deleted)return {id,title:S.title,total:compute().grand,at:(recentInfo.get(id)||{}).updated_at||Date.now()};
+    if(!ONLINE){return null}
+    const r=recentInfo.get(id);return r?{id,title:r.title,total:+r.total,at:r.updated_at}:null;
+  }).filter(Boolean);
   $('#recentBills').innerHTML=`<option value="">📂 บิลล่าสุด (${list.length})</option>`+list.map(r=>
-    `<option value="${r.id}" ${r.id===billId?'selected':''}>${ONLINE&&!getKey(r.id)?'👀 ':''}${esc(r.title||'บิลไม่มีชื่อ')} · ${fmt(r.total||0)} · ${new Date(r.ts).toLocaleDateString('th-TH',{day:'numeric',month:'short'})}</option>`).join('');
+    `<option value="${r.id}" ${r.id===billId?'selected':''}>${ONLINE&&!getKey(r.id)?'👀 ':''}${esc(r.title||'บิลไม่มีชื่อ')} · ${fmt(r.total||0)} · ${new Date(r.at).toLocaleDateString('th-TH',{day:'numeric',month:'short'})}</option>`).join('');
 }
 
 function snapshot(){undoStack.push(JSON.stringify(S));if(undoStack.length>50)undoStack.shift()}
@@ -622,7 +651,7 @@ $('#newBillBtn').onclick=()=>{openBill(newBillId(),randId(24));toast('สร้�
 $('#recentBills').onchange=e=>{if(e.target.value&&e.target.value!==billId)openBill(e.target.value)};
 window.addEventListener('hashchange',()=>{const id=billIdFromUrl(),k=keyFromUrl();if(id&&(id!==billId||k))openBill(id,k)});
 window.addEventListener('online',()=>{if(ONLINE)fetchLatest()});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&ONLINE)fetchLatest()});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&ONLINE){fetchLatest();refreshRecent()}});
 
 // theme
 function setTheme(t){document.documentElement.dataset.theme=t;$('#themeBtn').textContent=t==='dark'?'☀️':'🌙';try{localStorage.setItem(KEY+'-theme',t)}catch(e){}}
@@ -635,9 +664,9 @@ $('#themeBtn').onclick=()=>setTheme(document.documentElement.dataset.theme==='da
   let id=billIdFromUrl(), key=keyFromUrl();
   if(!id){
     id=newBillId();key=randId(24);
-    const old=lsGet(KEY);
-    if(old&&(old.people?.length||old.items?.length)){lsSet(KEY+':'+id,{...blank(),people:old.people||[],items:old.items||[],_ts:Date.now(),_by:clientId});try{localStorage.removeItem(KEY)}catch(e){}}
   }
+  // online: remove bill copies that older versions kept in this browser — data lives only in Supabase now
+  if(ONLINE)try{Object.keys(localStorage).filter(k=>k===KEY||k.startsWith(KEY+':')).forEach(k=>localStorage.removeItem(k))}catch(e){}
   openBill(id,key);
   // signed in on admin.html as an admin? → can edit any bill from here
   if(ONLINE)sb.auth.getSession().then(async({data})=>{
