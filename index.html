@@ -125,6 +125,32 @@
   body.readonly .eater:not(.on){display:none}
   body.readonly input:disabled{opacity:1;color:var(--text);-webkit-text-fill-color:var(--text);cursor:default}
   body.readonly .title-input{border-bottom-color:transparent}
+
+  /* two menus: ดูบิล / เพิ่มบิล */
+  .tabs{max-width:1180px;margin:16px auto 0;padding:0 20px;display:flex;gap:10px}
+  .tab{flex:1;max-width:240px;font-family:inherit;font-size:1rem;font-weight:500;padding:11px 16px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--text);cursor:pointer;box-shadow:var(--shadow);transition:all .15s}
+  .tab:hover{border-color:var(--accent-2)}
+  .tab.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+  header h1{cursor:pointer}
+  #listView{display:block}
+  body:not(.view-list) #listView{display:none}
+  body.view-list #editView, body.view-list .ro-banner, body.view-list .del-banner, body.view-list .admin-banner,
+  body.view-list #syncStatus, body.view-list #headTotal, body.view-list #undoBtn{display:none !important}
+  .list-head{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+  .list-head h2{margin:0 !important;flex:1}
+  .list-head input{flex:0 1 280px}
+  .bill-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+  .bill-grid .empty{grid-column:1/-1}
+  .bill-card{border:1px solid var(--line);border-radius:14px;padding:14px;cursor:pointer;display:flex;flex-direction:column;gap:6px;transition:border-color .15s,transform .15s;animation:pop .25s ease}
+  .bill-card:hover{border-color:var(--accent-2);transform:translateY(-2px)}
+  .bill-card .t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .bill-card .amt{font-size:1.35rem;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
+  .bill-card .meta{display:flex;justify-content:space-between;align-items:center;font-size:.8rem;color:var(--muted)}
+  .bill-card .acts{display:flex;gap:6px;margin-top:4px}
+  .bill-card .acts .grow{flex:1}
+  .badge{padding:2px 8px;border-radius:999px;font-size:.75rem}
+  .badge.mine{background:rgba(22,163,74,.12);color:var(--good)}
+  .badge.view{background:var(--chip);color:var(--muted)}
 </style>
 </head>
 <body>
@@ -137,17 +163,31 @@
 </header>
 
 <div class="ro-banner">👀 คุณกำลังดูบิลนี้แบบ <b>ดูอย่างเดียว</b> — ตัวเลขจะอัปเดตเองเมื่อเจ้าของบิลแก้ไข</div>
-<div class="del-banner">🗑️ <b>ไม่พบบิลนี้ หรือบิลถูกลบแล้ว</b> — กด ➕ บิลใหม่ เพื่อเริ่มบิลใหม่</div>
+<nav class="tabs">
+  <button class="tab" id="tabList">📂 ดูบิล</button>
+  <button class="tab" id="tabNew">➕ เพิ่มบิล</button>
+</nav>
+
+<!-- ===== menu 1: list of bills ===== -->
+<main id="listView">
+  <div class="card">
+    <div class="list-head">
+      <h2>📂 บิลของฉัน <span class="count" id="billCount">0</span></h2>
+      <input type="search" id="billSearch" placeholder="🔎 ค้นหาชื่อบิล" autocomplete="off">
+    </div>
+    <div id="billList" class="bill-grid"></div>
+    <p class="hint">แสดงบิลที่สร้างหรือเปิดจากเครื่องนี้ · ชื่อและยอดดึงจาก Supabase</p>
+  </div>
+</main>
+
+<!-- ===== menu 2: add / edit a bill ===== -->
+<div class="del-banner">🗑️ <b>ไม่พบบิลนี้ หรือบิลถูกลบแล้ว</b> — กด ➕ เพิ่มบิล เพื่อเริ่มบิลใหม่</div>
 <div class="admin-banner">🛡️ <b>โหมดแอดมิน</b> — คุณกำลังแก้ไขบิลของผู้ใช้ในฐานะผู้ดูแล · <a href="admin.html">กลับหลังบ้าน</a></div>
-<main>
+<main id="editView">
   <section>
     <!-- Bill -->
     <div class="card">
       <input class="title-input" id="billTitle" placeholder="✏️ ตั้งชื่อบิล เช่น หมูกระทะวันเกิดบอส" autocomplete="off" maxlength="80">
-      <div class="row" style="margin-top:12px;flex-wrap:wrap">
-        <select id="recentBills" style="flex:1;min-width:180px"></select>
-        <button class="btn ghost small" id="newBillBtn">➕ บิลใหม่</button>
-      </div>
     </div>
 
     <!-- People -->
@@ -271,7 +311,8 @@ function applyMode(){
   document.body.classList.toggle('deleted',deleted);
   document.body.classList.toggle('admin',adminMode&&!editKey);
   $('#editLinkBtn').classList.toggle('hidden-btn',!editKey);
-  document.querySelectorAll('main input, main select:not(#recentBills)').forEach(el=>el.disabled=ro);
+  document.querySelectorAll('#editView input, #editView select').forEach(el=>el.disabled=ro);
+  updateTabs();
 }
 function bodyOf(s){const {_ts,_by,...r}=s;return JSON.stringify(r)}
 function newer(a,b){const ta=a._ts||0,tb=b._ts||0;return ta>tb||(ta===tb&&ta>0&&(a._by||'')>(b._by||''))}
@@ -353,6 +394,7 @@ function subscribe(id){
   channel=ch;
 }
 async function openBill(id,key=null){
+  if(syncTimer){clearTimeout(syncTimer);syncTimer=null;pushNow()} // save the bill we're leaving first
   if(channel){sb.removeChannel(channel);channel=null}
   clearTimeout(syncTimer);clearTimeout(retryTimer);
   billId=id;viewers=1;undoStack=[];lastBody='';openDetail.clear();deleted=false;loaded=false;
@@ -395,7 +437,7 @@ function restoreFocus(x){
 
 // recent bills: this browser only remembers WHICH bills it opened (ids);
 // names, totals and dates come from Supabase, and bills missing there are dropped
-let recentInfo=new Map(), recentTimer=null;
+let recentInfo=new Map(), recentTimer=null, recentLoaded=false;
 const recentIds=()=>(lsGet(RKEY)||[]).map(r=>typeof r==='string'?r:r.id).filter(Boolean);
 function rememberBill(){
   if(!S.items.length&&!S.people.length&&!S.title)return;
@@ -407,9 +449,10 @@ function refreshRecent(){
   if(!ONLINE)return;
   clearTimeout(recentTimer);
   recentTimer=setTimeout(async()=>{
-    const ids=recentIds(); if(!ids.length){recentInfo=new Map();renderRecent();return}
+    const ids=recentIds(); if(!ids.length){recentInfo=new Map();recentLoaded=true;renderRecent();return}
     const {data,error}=await sb.rpc('get_bill_summaries',{p_ids:ids});
-    if(error){console.error(error);return}
+    recentLoaded=true;
+    if(error){console.error(error);renderRecent();return}
     recentInfo=new Map((data||[]).map(r=>[r.id,r]));
     // forget bills that no longer exist in Supabase (keep the open one: it may be new and not saved yet)
     lsSet(RKEY,ids.filter(id=>recentInfo.has(id)||id===billId));
@@ -417,15 +460,83 @@ function refreshRecent(){
   },300);
 }
 function renderRecent(){
-  const live=S.title||S.people.length||S.items.length;
-  const list=recentIds().map(id=>{
-    if(id===billId&&live&&!deleted)return {id,title:S.title,total:compute().grand,at:(recentInfo.get(id)||{}).updated_at||Date.now()};
+  const live=billId&&(S.title||S.people.length||S.items.length)&&!deleted;
+  let list=recentIds().map(id=>{
+    if(id===billId&&live)return {id,title:S.title,total:compute().grand,at:(recentInfo.get(id)||{}).updated_at||Date.now()};
     if(!ONLINE){return null}
     const r=recentInfo.get(id);return r?{id,title:r.title,total:+r.total,at:r.updated_at}:null;
   }).filter(Boolean);
-  $('#recentBills').innerHTML=`<option value="">📂 บิลล่าสุด (${list.length})</option>`+list.map(r=>
-    `<option value="${r.id}" ${r.id===billId?'selected':''}>${ONLINE&&!getKey(r.id)?'👀 ':''}${esc(r.title||'บิลไม่มีชื่อ')} · ${fmt(r.total||0)} · ${new Date(r.at).toLocaleDateString('th-TH',{day:'numeric',month:'short'})}</option>`).join('');
+  $('#billCount').textContent=list.length;
+  const q=$('#billSearch').value.trim().toLowerCase();
+  if(q)list=list.filter(r=>(r.title||'').toLowerCase().includes(q));
+  const el=$('#billList');
+  if(ONLINE&&!recentLoaded&&recentIds().length){el.innerHTML='<div class="empty">⏳ กำลังโหลดบิลจาก Supabase…</div>';return}
+  if(!list.length){
+    el.innerHTML=q?'<div class="empty">ไม่พบบิลที่ค้นหา</div>'
+      :'<div class="empty">ยังไม่มีบิล<br><button class="btn" data-go="new" style="margin-top:12px">➕ เพิ่มบิลแรก</button></div>';
+    return;
+  }
+  el.innerHTML=list.map(r=>{
+    const mine=!ONLINE||!!getKey(r.id), id=esc(r.id);
+    return `<div class="bill-card" data-open="${id}">
+      <div class="t">${esc(r.title||'บิลไม่มีชื่อ')}</div>
+      <div class="amt">${fmt(r.total||0)}</div>
+      <div class="meta"><span class="badge ${mine?'mine':'view'}">${mine?'✏️ แก้ไขได้':'👀 ดูอย่างเดียว'}</span>
+        <span>${new Date(r.at).toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'2-digit'})}</span></div>
+      <div class="acts">
+        <button class="btn small grow" data-open="${id}">${mine?'เปิด / แก้ไข':'เปิดดู'}</button>
+        <button class="btn ghost small" data-share="${id}" title="คัดลอกลิงก์ดูอย่างเดียว">🔗</button>
+        <button class="btn ghost small" data-hide="${id}" title="เอาออกจากรายการในเครื่องนี้ (บิลไม่ถูกลบ)">✕</button>
+      </div>
+    </div>`;
+  }).join('');
 }
+
+/* ---------- two menus: ดูบิล (list) / เพิ่มบิล (editor) ---------- */
+let justCreated=null;
+const inList=()=>document.body.classList.contains('view-list');
+function isFreshBill(){return !!billId&&!deleted&&(!!editKey||!ONLINE)&&!isRemote(billId)&&!S.title&&!S.people.length&&!S.items.length}
+function updateTabs(){
+  $('#tabList').classList.toggle('on',inList());
+  $('#tabNew').classList.toggle('on',!inList()&&isFreshBill());
+}
+function setView(v){document.body.classList.toggle('view-list',v==='list');document.body.classList.toggle('view-edit',v==='edit');updateTabs()}
+function newBill(){
+  if(isFreshBill()){ // an empty new bill is already open → just go back to it
+    if(billIdFromUrl()!==billId)location.hash='#b='+billId;
+    setTimeout(()=>$('#billTitle').focus(),50);return;
+  }
+  const id=newBillId();setKey(id,randId(24));justCreated=id;location.hash='#b='+id;
+}
+function route(){
+  const id=billIdFromUrl(), k=keyFromUrl();
+  if(id){
+    setView('edit');
+    if(id!==billId||k||deleted)openBill(id,k);
+    if(justCreated===id){justCreated=null;toast('สร้างบิลใหม่แล้ว ✨');setTimeout(()=>$('#billTitle').focus(),50)}
+  }else{
+    if(syncTimer){clearTimeout(syncTimer);syncTimer=null;pushNow()} // save pending edits before leaving the bill
+    setView('list');renderRecent();refreshRecent();
+    if(location.hash!=='#list')history.replaceState(null,'','#list');
+  }
+  window.scrollTo(0,0);
+}
+$('#tabList').onclick=()=>{if(!inList())location.hash='#list'};
+$('#tabNew').onclick=newBill;
+document.querySelector('header h1').onclick=()=>{location.hash='#list'};
+$('#billSearch').oninput=renderRecent;
+$('#billList').addEventListener('click',async e=>{
+  const go=e.target.closest('[data-go]'); if(go){newBill();return}
+  const sh=e.target.closest('[data-share]');
+  if(sh){await copy(location.origin+location.pathname+'#b='+sh.dataset.share,'คัดลอกลิงก์ดูอย่างเดียวแล้ว 🔗');return}
+  const hi=e.target.closest('[data-hide]');
+  if(hi){
+    const id=hi.dataset.hide;
+    if(getKey(id)&&!confirm('เอาบิลนี้ออกจากรายการในเครื่องนี้?\n(บิลยังอยู่ใน Supabase แต่ถ้าไม่ได้เก็บ "ลิงก์แก้ไข" ไว้ จะเปิดกลับมาแก้ไม่ได้)'))return;
+    lsSet(RKEY,recentIds().filter(x=>x!==id));renderRecent();toast('เอาออกจากรายการแล้ว');return;
+  }
+  const op=e.target.closest('[data-open]'); if(op)location.hash='#b='+op.dataset.open;
+});
 
 function snapshot(){undoStack.push(JSON.stringify(S));if(undoStack.length>50)undoStack.shift()}
 function undo(){if(!canEdit())return;if(!undoStack.length)return toast('ไม่มีอะไรให้ย้อนแล้ว');S=JSON.parse(undoStack.pop());renderAll();toast('ย้อนกลับแล้ว ↶')}
@@ -618,7 +729,7 @@ document.addEventListener('touchend',e=>{if(lp==='done'){e.preventDefault()}clea
 
 $('#clearPaid').onclick=()=>{snapshot();S.people.forEach(p=>p.paid=0);$('#paidList').dataset.sig='';renderSummary()};
 $('#undoBtn').onclick=undo;
-document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!['INPUT','SELECT'].includes(document.activeElement.tagName)){e.preventDefault();undo()}});
+document.addEventListener('keydown',e=>{if(!inList()&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!['INPUT','SELECT'].includes(document.activeElement.tagName)){e.preventDefault();undo()}});
 
 function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),1800)}
 async function copy(text,msg){try{await navigator.clipboard.writeText(text)}catch(e){const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}toast(msg)}
@@ -647,9 +758,7 @@ $('#editLinkBtn').onclick=()=>{
   copy(shareUrl()+'&k='+editKey,'คัดลอกลิงก์แก้ไขแล้ว ✏️');
 };
 $('#resetBtn').onclick=()=>{if(!confirm('ล้างข้อมูลในบิลนี้ทั้งหมด? (ทุกคนที่เปิดบิลนี้จะเห็นด้วย)'))return;snapshot();S={...blank(),_ts:S._ts,_by:S._by};renderAll();toast('ล้างแล้ว (กด ↶ เพื่อย้อน)')};
-$('#newBillBtn').onclick=()=>{openBill(newBillId(),randId(24));toast('สร้างบิลใหม่แล้ว ✨');$('#billTitle').focus()};
-$('#recentBills').onchange=e=>{if(e.target.value&&e.target.value!==billId)openBill(e.target.value)};
-window.addEventListener('hashchange',()=>{const id=billIdFromUrl(),k=keyFromUrl();if(id&&(id!==billId||k))openBill(id,k)});
+window.addEventListener('hashchange',route);
 window.addEventListener('online',()=>{if(ONLINE)fetchLatest()});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&ONLINE){fetchLatest();refreshRecent()}});
 
@@ -661,13 +770,10 @@ $('#themeBtn').onclick=()=>setTheme(document.documentElement.dataset.theme==='da
 
 // start: open bill from URL, or create a new one (moving over data saved by the old local-only version)
 (function init(){
-  let id=billIdFromUrl(), key=keyFromUrl();
-  if(!id){
-    id=newBillId();key=randId(24);
-  }
   // online: remove bill copies that older versions kept in this browser — data lives only in Supabase now
   if(ONLINE)try{Object.keys(localStorage).filter(k=>k===KEY||k.startsWith(KEY+':')).forEach(k=>localStorage.removeItem(k))}catch(e){}
-  openBill(id,key);
+  // no bill in the link → open on "ดูบิล"; a bill link (#b=...) opens that bill
+  route();
   // signed in on admin.html as an admin? → can edit any bill from here
   if(ONLINE)sb.auth.getSession().then(async({data})=>{
     if(!data||!data.session)return;
