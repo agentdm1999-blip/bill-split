@@ -141,6 +141,19 @@
   .list-head input{flex:0 1 280px}
   .bill-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
   .bill-grid .empty{grid-column:1/-1}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+  .chip{font-family:inherit;font-size:.88rem;border:1px solid var(--line);background:var(--chip);color:var(--text);border-radius:999px;padding:6px 14px;cursor:pointer;transition:all .15s}
+  .chip span{display:inline-block;min-width:20px;padding:0 6px;margin-left:4px;border-radius:999px;background:var(--card);color:var(--muted);font-size:.78rem}
+  .chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  .chip.on span{background:rgba(255,255,255,.25);color:#fff}
+  .bill-section + .bill-section{margin-top:22px;padding-top:18px;border-top:1px dashed var(--line)}
+  .sec-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+  .sec-head h3{margin:0;font-size:1rem;font-weight:600;display:flex;align-items:center;gap:6px}
+  .sec-head .count{background:var(--chip);color:var(--muted);font-size:.78rem;padding:1px 8px;border-radius:999px;font-weight:500}
+  .sec-desc{font-size:.8rem;color:var(--muted)}
+  .empty.small{padding:14px;font-size:.85rem}
+  .bill-card.shared{background:var(--bg)}
+  .bill-card.shared .amt{color:var(--text)}
   .bill-card{border:1px solid var(--line);border-radius:14px;padding:14px;cursor:pointer;display:flex;flex-direction:column;gap:6px;transition:border-color .15s,transform .15s;animation:pop .25s ease}
   .bill-card:hover{border-color:var(--accent-2);transform:translateY(-2px)}
   .bill-card .t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -175,7 +188,8 @@
       <h2>📂 บิลของฉัน <span class="count" id="billCount">0</span></h2>
       <input type="search" id="billSearch" placeholder="🔎 ค้นหาชื่อบิล" autocomplete="off">
     </div>
-    <div id="billList" class="bill-grid"></div>
+    <div class="chips" id="filterChips"></div>
+    <div id="billList"></div>
     <p class="hint">แสดงบิลที่สร้างหรือเปิดจากเครื่องนี้ · ชื่อและยอดดึงจาก Supabase</p>
   </div>
 </main>
@@ -471,26 +485,43 @@ function renderRecent(){
   if(q)list=list.filter(r=>(r.title||'').toLowerCase().includes(q));
   const el=$('#billList');
   if(ONLINE&&!recentLoaded&&recentIds().length){el.innerHTML='<div class="empty">⏳ กำลังโหลดบิลจาก Supabase…</div>';return}
+  // split by type: bills I created (have the edit key) vs bills shared with me (view only)
+  const isMine=r=>!ONLINE||!!getKey(r.id);
+  const mine=list.filter(isMine), shared=list.filter(r=>!isMine(r));
+  $('#filterChips').innerHTML=[['all','ทั้งหมด',list.length],['mine','✏️ บิลที่ฉันสร้าง',mine.length],['shared','👀 ดูอย่างเดียว',shared.length]]
+    .map(([v,t,n])=>`<button class="chip ${billFilter===v?'on':''}" data-filter="${v}">${t} <span>${n}</span></button>`).join('');
   if(!list.length){
     el.innerHTML=q?'<div class="empty">ไม่พบบิลที่ค้นหา</div>'
       :'<div class="empty">ยังไม่มีบิล<br><button class="btn" data-go="new" style="margin-top:12px">➕ เพิ่มบิลแรก</button></div>';
     return;
   }
-  el.innerHTML=list.map(r=>{
-    const mine=!ONLINE||!!getKey(r.id), id=esc(r.id);
-    return `<div class="bill-card" data-open="${id}">
+  const card=r=>{
+    const my=isMine(r), id=esc(r.id);
+    return `<div class="bill-card ${my?'':'shared'}" data-open="${id}">
       <div class="t">${esc(r.title||'บิลไม่มีชื่อ')}</div>
       <div class="amt">${fmt(r.total||0)}</div>
-      <div class="meta"><span class="badge ${mine?'mine':'view'}">${mine?'✏️ แก้ไขได้':'👀 ดูอย่างเดียว'}</span>
+      <div class="meta"><span class="badge ${my?'mine':'view'}">${my?'✏️ แก้ไขได้':'👀 ดูอย่างเดียว'}</span>
         <span>${new Date(r.at).toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'2-digit'})}</span></div>
       <div class="acts">
-        <button class="btn small grow" data-open="${id}">${mine?'เปิด / แก้ไข':'เปิดดู'}</button>
+        <button class="btn small grow ${my?'':'ghost'}" data-open="${id}">${my?'เปิด / แก้ไข':'เปิดดู'}</button>
         <button class="btn ghost small" data-share="${id}" title="คัดลอกลิงก์ดูอย่างเดียว">🔗</button>
         <button class="btn ghost small" data-hide="${id}" title="เอาออกจากรายการในเครื่องนี้ (บิลไม่ถูกลบ)">✕</button>
       </div>
     </div>`;
-  }).join('');
+  };
+  const section=(key,icon,title,desc,items,emptyHtml)=>(billFilter==='all'||billFilter===key)?`
+    <section class="bill-section">
+      <div class="sec-head"><h3>${icon} ${title} <span class="count">${items.length}</span></h3><span class="sec-desc">${desc}</span></div>
+      ${items.length?`<div class="bill-grid">${items.map(card).join('')}</div>`:`<div class="empty small">${emptyHtml}</div>`}
+    </section>`:'';
+  el.innerHTML=
+    section('mine','✏️','บิลที่ฉันสร้าง','แก้ไขได้ · ส่งลิงก์ให้เพื่อนดูได้',mine,
+      q?'ไม่พบบิลที่ค้นหา':'ยังไม่ได้สร้างบิล <button class="btn small" data-go="new" style="margin-left:6px">➕ เพิ่มบิล</button>')+
+    section('shared','👀','บิลที่เพื่อนแชร์มา','ดูได้อย่างเดียว · ตัวเลขอัปเดตตามเจ้าของบิล',shared,
+      q?'ไม่พบบิลที่ค้นหา':'ยังไม่มีบิลที่เปิดจากลิงก์ของเพื่อน');
 }
+let billFilter='all';
+$('#filterChips').addEventListener('click',e=>{const c=e.target.closest('[data-filter]');if(!c)return;billFilter=c.dataset.filter;renderRecent()});
 
 /* ---------- two menus: ดูบิล (list) / เพิ่มบิล (editor) ---------- */
 let justCreated=null;
