@@ -146,8 +146,9 @@
   body.view-list #editView, body.view-list .ro-banner, body.view-list .del-banner, body.view-list .admin-banner,
   body.view-list #syncStatus, body.view-list #headTotal, body.view-list #undoBtn{display:none !important}
   .list-head{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
-  .list-head h2{margin:0 !important;flex:1}
-  .list-head input{flex:0 1 280px}
+  .list-head h2{margin:0 !important;flex:1 1 auto;white-space:nowrap}
+  .list-head input{flex:0 1 280px;min-width:0}
+  @media (max-width:600px){.list-head input{flex:1 1 100%}}
   .bill-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
   .bill-grid .empty{grid-column:1/-1}
   .chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
