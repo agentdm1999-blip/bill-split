@@ -8,7 +8,6 @@
 <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <style>
   :root{--bg:#f6f4ef;--card:#fff;--text:#1f2328;--muted:#6b7280;--line:#e7e3da;--accent:#ff6b35;--accent-2:#ffb347;--good:#16a34a;--bad:#dc2626;--chip:#f1eee7;--shadow:0 6px 24px rgba(0,0,0,.06)}
-  [data-theme="dark"]{--bg:#14161a;--card:#1d2026;--text:#eceef2;--muted:#9aa1ad;--line:#2d313a;--chip:#272b33;--shadow:0 6px 24px rgba(0,0,0,.35)}
   *{box-sizing:border-box}
   body{margin:0;font-family:'Prompt',system-ui,sans-serif;background:var(--bg);color:var(--text)}
   header{position:sticky;top:0;z-index:10;background:linear-gradient(120deg,#334155,#1e293b);color:#fff;padding:14px 20px;display:flex;align-items:center;gap:12px;box-shadow:var(--shadow)}
@@ -146,7 +145,6 @@ const show=(id,on)=>$(id).classList.toggle('hidden',!on);
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),2200)}
 async function copy(text){try{await navigator.clipboard.writeText(text)}catch(e){const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}
 function randId(n){const a=new Uint8Array(n);crypto.getRandomValues(a);return Array.from(a,b=>'abcdefghijklmnopqrstuvwxyz0123456789'[b%36]).join('')}
-try{const t=localStorage.getItem('billsplit-v1-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}
 
 const CFG=window.APP_CONFIG||{};
 const ONLINE=!!(CFG.SUPABASE_URL&&CFG.SUPABASE_ANON_KEY&&window.supabase);

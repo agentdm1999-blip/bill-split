@@ -20,10 +20,6 @@
     --accent:#ff6b35; --accent-2:#ffb347; --good:#16a34a; --bad:#dc2626; --chip:#f1eee7;
     --shadow:0 6px 24px rgba(0,0,0,.06);
   }
-  [data-theme="dark"]{
-    --bg:#14161a; --card:#1d2026; --text:#eceef2; --muted:#9aa1ad; --line:#2d313a;
-    --chip:#272b33; --shadow:0 6px 24px rgba(0,0,0,.35);
-  }
   *{box-sizing:border-box}
   body{margin:0;font-family:'Prompt',system-ui,sans-serif;background:var(--bg);color:var(--text);transition:background .3s,color .3s}
   header{position:sticky;top:0;z-index:10;background:linear-gradient(120deg,var(--accent),var(--accent-2));color:#fff;padding:14px 20px;display:flex;align-items:center;gap:12px;box-shadow:var(--shadow)}
@@ -31,6 +27,12 @@
   header .total-pill{background:rgba(255,255,255,.22);padding:6px 14px;border-radius:999px;font-weight:600;font-variant-numeric:tabular-nums}
   .icon-btn{background:rgba(255,255,255,.2);border:none;color:#fff;border-radius:10px;padding:8px 10px;cursor:pointer;font-size:1rem;font-family:inherit}
   .icon-btn:hover{background:rgba(255,255,255,.35)}
+  .undo-btn{display:inline-flex;align-items:center;gap:6px;background:#fff;color:var(--accent);border:none;border-radius:999px;padding:8px 16px;font-family:inherit;font-size:.95rem;font-weight:600;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.12);transition:transform .1s,opacity .2s;white-space:nowrap}
+  .undo-btn .u-ic{font-size:1.15rem;line-height:1}
+  .undo-btn:hover{transform:translateY(-1px)}
+  .undo-btn:active{transform:scale(.96)}
+  .undo-btn:disabled{opacity:.55;cursor:default;transform:none}
+  @media (max-width:420px){.undo-btn{padding:7px 12px;font-size:.88rem} header{padding:12px 14px;gap:8px} header h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0} header .total-pill{padding:6px 10px;font-size:.9rem}}
   main{max-width:1180px;margin:0 auto;padding:20px;display:grid;grid-template-columns:1.25fr 1fr;gap:20px}
   @media (max-width:900px){main{grid-template-columns:1fr}}
   .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;box-shadow:var(--shadow);margin-bottom:20px}
@@ -181,8 +183,7 @@
   <h1>🍜 หารค่าอาหาร</h1>
   <span class="status" id="syncStatus"></span>
   <span class="total-pill" id="headTotal">฿0.00</span>
-  <button class="icon-btn" id="undoBtn" title="ย้อนกลับ (Ctrl+Z)">↶</button>
-  <button class="icon-btn" id="themeBtn" title="สลับธีม">🌙</button>
+  <button class="undo-btn" id="undoBtn" title="ย้อนกลับการแก้ไขล่าสุด (Ctrl+Z)"><span class="u-ic">↶</span> ย้อนกลับ</button>
 </header>
 
 <div class="ro-banner">👀 คุณกำลังดูบิลนี้แบบ <b>ดูอย่างเดียว</b> — ตัวเลขจะอัปเดตเองเมื่อเจ้าของบิลแก้ไข</div>
@@ -633,7 +634,7 @@ $('#billList').addEventListener('click',async e=>{
   const op=e.target.closest('[data-open]'); if(op)location.hash='#b='+op.dataset.open;
 });
 
-function snapshot(){undoStack.push(JSON.stringify(S));if(undoStack.length>50)undoStack.shift()}
+function snapshot(){undoStack.push(JSON.stringify(S));if(undoStack.length>50)undoStack.shift();$("#undoBtn").disabled=false}
 function undo(){if(!canEdit())return;if(!undoStack.length)return toast('ไม่มีอะไรให้ย้อนแล้ว');S=JSON.parse(undoStack.pop());renderAll();toast('ย้อนกลับแล้ว ↶')}
 
 function initials(n){n=n.trim();return n?[...n][0].toUpperCase():'?'}
@@ -762,7 +763,7 @@ function renderTitle(){
   const t=$('#billTitle'); if(document.activeElement!==t)t.value=S.title||'';
   document.title=(S.title?S.title+' · ':'')+'หารค่าอาหาร 🍜';
 }
-function renderAll(){renderTitle();renderPeople();renderItems();$('#paidList').dataset.sig='';renderSummary()}
+function renderAll(){$("#undoBtn").disabled=!undoStack.length;renderTitle();renderPeople();renderItems();$('#paidList').dataset.sig='';renderSummary()}
 
 /* ---------- actions ---------- */
 function addPeople(str){
@@ -857,11 +858,6 @@ window.addEventListener('hashchange',route);
 window.addEventListener('online',()=>{if(ONLINE)fetchLatest()});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&ONLINE){fetchLatest();refreshRecent()}});
 
-// theme
-function setTheme(t){document.documentElement.dataset.theme=t;$('#themeBtn').textContent=t==='dark'?'☀️':'🌙';try{localStorage.setItem(KEY+'-theme',t)}catch(e){}}
-let _t=null;try{_t=localStorage.getItem(KEY+'-theme')}catch(e){}
-setTheme(_t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
-$('#themeBtn').onclick=()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark');
 
 // start: open bill from URL, or create a new one (moving over data saved by the old local-only version)
 (function init(){
